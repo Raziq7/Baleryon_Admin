@@ -4,7 +4,7 @@ import Button from "../ui/button/Button";
 import Label from "../form/Label";
 import ComponentCard from "../common/ComponentCard";
 import SingleImageUploadField from "../common/SingleImageUploadField";
-import { useModal } from "../../hooks/useModal";
+// import { useModal } from "../../hooks/useModal";
 import { useCatalogStore } from "../../store/catalogStore";
 
 const selectClassName =
@@ -12,10 +12,13 @@ const selectClassName =
 
 interface EditCategoryFormProps {
   categoryId: string;
+  onClose: () => void;
 }
-
-export default function EditCategoryForm({ categoryId }: EditCategoryFormProps) {
-  const { closeModal } = useModal();
+export default function EditCategoryForm({
+  categoryId,
+  onClose,
+}: EditCategoryFormProps) {
+  // const { closeModal } = useModal();
   const {
     categories,
     getCategoryById,
@@ -51,7 +54,7 @@ export default function EditCategoryForm({ categoryId }: EditCategoryFormProps) 
   }, [selectedCategory]);
 
   const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>,
   ) => {
     setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
@@ -75,7 +78,7 @@ export default function EditCategoryForm({ categoryId }: EditCategoryFormProps) 
 
     try {
       await updateCategory(categoryId, formData);
-      closeModal();
+      onClose();
     } catch {
       // error handled in store
     }
@@ -84,9 +87,7 @@ export default function EditCategoryForm({ categoryId }: EditCategoryFormProps) 
   return (
     <ComponentCard title="Edit Category" desc="">
       <form className="flex flex-col" onSubmit={handleSubmit}>
-        {error && (
-          <p className="mb-4 text-sm text-error-500">{error}</p>
-        )}
+        {error && <p className="mb-4 text-sm text-error-500">{error}</p>}
         <div className="grid grid-cols-1 gap-6">
           <div>
             <Label>Category Name</Label>
@@ -135,7 +136,7 @@ export default function EditCategoryForm({ categoryId }: EditCategoryFormProps) 
         </div>
 
         <div className="flex items-center gap-3 mt-6 justify-end">
-          <Button type="button" size="sm" variant="outline" onClick={closeModal}>
+          <Button type="button" size="sm" variant="outline" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" size="sm">

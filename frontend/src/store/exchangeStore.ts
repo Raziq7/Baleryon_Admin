@@ -54,6 +54,7 @@ export type ExchangeRequest = {
 
 function authHeaders() {
   const token = localStorage.getItem("auth_token");
+  console.log(token, "tokentokentokentokentokentoken");
   return { Authorization: `Bearer ${token}` };
 }
 
@@ -74,7 +75,11 @@ type ExchangeStore = {
 
   actionLoadingId: string | null;
 
-  fetchExchangeRequests: (opts?: { status?: string; orderId?: string; page?: number }) => Promise<void>;
+  fetchExchangeRequests: (opts?: {
+    status?: string;
+    orderId?: string;
+    page?: number;
+  }) => Promise<void>;
   approveExchange: (id: string) => Promise<void>;
   rejectExchange: (id: string, adminNote: string) => Promise<void>;
   completeExchange: (id: string) => Promise<void>;
@@ -91,11 +96,31 @@ export const useExchangeStore = create<ExchangeStore>((set) => ({
 
   fetchExchangeRequests: async (opts = {}) => {
     set({ loading: true, error: null });
+    console.log(authHeaders, "authHeadersauthHeadersauthHeadersauthHeaders");
+
     try {
+      // const res = await api.get("/admin/exchange", {
+      //   headers: authHeaders(),
+      //   params: {
+      //     status: opts.status && opts.status !== "ALL" ? opts.status : undefined,
+      //     orderId: opts.orderId,
+      //     page: opts.page || 1,
+      //   },
+      // });
+
+      const headers = authHeaders();
+
+      console.log("Authorization header exists:", !!headers.Authorization);
+      console.log(
+        "Bearer prefix:",
+        headers.Authorization.startsWith("Bearer "),
+      );
+
       const res = await api.get("/admin/exchange", {
-        headers: authHeaders(),
+        headers,
         params: {
-          status: opts.status && opts.status !== "ALL" ? opts.status : undefined,
+          status:
+            opts.status && opts.status !== "ALL" ? opts.status : undefined,
           orderId: opts.orderId,
           page: opts.page || 1,
         },
@@ -171,7 +196,9 @@ export const useExchangeStore = create<ExchangeStore>((set) => ({
       }));
     } catch (err) {
       set({ actionLoadingId: null });
-      throw new Error(extractErrorMessage(err, "Unable to mark exchange complete"));
+      throw new Error(
+        extractErrorMessage(err, "Unable to mark exchange complete"),
+      );
     }
   },
 
@@ -195,4 +222,3 @@ export const useExchangeStore = create<ExchangeStore>((set) => ({
     }
   },
 }));
-

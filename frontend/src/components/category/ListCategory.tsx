@@ -13,18 +13,18 @@ export default function ListCategory() {
   const [openEdit, setOpenEdit] = useState(false);
   const [categoryId, setCategoryId] = useState<string>();
 
-  const { categories, fetchCategories } = useCatalogStore();
+  const {fetchCategories } = useCatalogStore();
 
   useEffect(() => {
     fetchCategories();
   }, [fetchCategories]);
 
-  useEffect(() => {
-    if (categories.length >= 0) {
-      // setOpen(false);
-      setOpenEdit(false);
-    }
-  }, [categories]);
+  // useEffect(() => {
+  //   if (categories.length >= 0) {
+  //     // setOpen(false);
+  //     setOpenEdit(false);
+  //   }
+  // }, [categories]);
 
   return (
     <>
@@ -48,7 +48,11 @@ export default function ListCategory() {
         </ComponentCard>
       </div>
 
-      <Modal isOpen={open} onClose={() => setOpen(false)} className="max-w-[600px] m-4">
+      <Modal
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        className="max-w-[600px] m-4"
+      >
         <AddCategoryForm />
       </Modal>
 
@@ -57,7 +61,12 @@ export default function ListCategory() {
         onClose={() => setOpenEdit(false)}
         className="max-w-[600px] m-4"
       >
-        {categoryId && <EditCategoryForm categoryId={categoryId} />}
+        {categoryId && (
+          <EditCategoryForm
+            categoryId={categoryId}
+            onClose={() => setOpenEdit(false)}
+          />
+        )}
       </Modal>
     </>
   );
