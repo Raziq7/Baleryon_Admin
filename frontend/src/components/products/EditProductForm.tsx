@@ -8,28 +8,25 @@ import {
   getProductImages,
   useProductStore,
   type ProductImageRecord,
-  type ProductSize,
 } from "../../store/productStore";
 import { useCatalogStore } from "../../store/catalogStore";
 import ColorMultiSelect, { type SelectedColor } from "./ColorMultiSelect";
+import ColorSizeStock, {
+  colorKey,
+  emptyStockRow,
+  type ColorStockMap,
+  type StockRow,
+} from "./ColorSizeStock";
 import { getColorHex } from "../../constants/productColors";
 
 const selectClassName =
   "w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90";
-
-type SizeRow = ProductSize & { id: string };
 
 type NewImageItem = {
   id: string;
   file: File;
   preview: string;
 };
-
-const emptySize = (): SizeRow => ({
-  id: crypto.randomUUID(),
-  size: "",
-  quantity: 0,
-});
 
 type Props = { productId: string };
 
@@ -61,14 +58,16 @@ export default function EditProductForm({ productId }: Props) {
     isNewArrival: false,
     isBestSeller: false,
   });
-  const [sizes, setSizes] = useState<SizeRow[]>([emptySize()]);
   const [colors, setColors] = useState<SelectedColor[]>([]);
+  // Sizes + quantity kept per color: { red: [{size:"M", quantity:3}], ... }
+  const [stocks, setStocks] = useState<ColorStockMap>({});
   const [existingImages, setExistingImages] = useState<ProductImageRecord[]>(
     []
   );
   const [removedImageIds, setRemovedImageIds] = useState<string[]>([]);
   const [newImages, setNewImages] = useState<NewImageItem[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [stockErrors, setStockErrors] = useState<Record<string, string>>({});
   const [initialized, setInitialized] = useState(false);
   const newImagesRef = useRef(newImages);
   newImagesRef.current = newImages;
@@ -106,18 +105,36 @@ export default function EditProductForm({ productId }: Props) {
       isBestSeller: !!selectedProduct.isBestSeller,
     });
 
-    setSizes(
-      selectedProduct.sizes?.length
-        ? selectedProduct.sizes.map((s) => ({
+    const toRows = (
+      list: { size: string; quantity: number }[] | undefined
+    ): StockRow[] =>
+      list?.length
+        ? list.map((s) => ({
             id: crypto.randomUUID(),
             size: s.size,
             quantity: s.quantity,
           }))
-        : [emptySize()]
-    );
+        : [emptyStockRow()];
 
-    setColors(
-      selectedProduct.colors?.length
+    if (selectedProduct.colorStocks?.length) {
+      // New shape: every color has its own sizes + quantities
+      const loadedColors: SelectedColor[] = selectedProduct.colorStocks.map(
+        (cs) => ({
+          id: crypto.randomUUID(),
+          name: cs.color.name,
+          hex: getColorHex(cs.color.name, cs.color.hex ?? undefined),
+        })
+      );
+      const loadedStocks: ColorStockMap = {};
+      selectedProduct.colorStocks.forEach((cs) => {
+        loadedStocks[colorKey(cs.color)] = toRows(cs.sizes);
+      });
+
+      setColors(loadedColors);
+      setStocks(loadedStocks);
+    } else {
+      // Fallback for an older API response: same sizes for every color
+      const fallbackColors: SelectedColor[] = selectedProduct.colors?.length
         ? selectedProduct.colors.map((c) => ({
             id: crypto.randomUUID(),
             name: c.name,
@@ -131,12 +148,36 @@ export default function EditProductForm({ productId }: Props) {
                 hex: getColorHex(selectedProduct.color),
               },
             ]
-          : []
-    );
+          : [];
+
+      const fallbackStocks: ColorStockMap = {};
+      fallbackColors.forEach((c) => {
+        fallbackStocks[colorKey(c)] = toRows(selectedProduct.sizes);
+      });
+
+      setColors(fallbackColors);
+      setStocks(fallbackStocks);
+    }
 
     setExistingImages(getProductImages(selectedProduct));
     setInitialized(true);
   }, [selectedProduct, initialized]);
+
+  // Give any color added while editing its own starter size row
+  useEffect(() => {
+    setStocks((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      colors.forEach((c) => {
+        const key = colorKey(c);
+        if (!next[key]) {
+          next[key] = [emptyStockRow()];
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [colors]);
 
   useEffect(() => {
     return () => {
@@ -167,22 +208,6 @@ export default function EditProductForm({ productId }: Props) {
     setForm((prev) => ({ ...prev, [name]: value }));
   };
 
-  const updateSize = (
-    id: string,
-    field: keyof ProductSize,
-    value: string | number
-  ) => {
-    setSizes((prev) =>
-      prev.map((row) => (row.id === id ? { ...row, [field]: value } : row))
-    );
-  };
-
-  const addSizeRow = () => setSizes((prev) => [...prev, emptySize()]);
-  const removeSizeRow = (id: string) => {
-    if (sizes.length === 1) return;
-    setSizes((prev) => prev.filter((row) => row.id !== id));
-  };
-
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files?.length) return;
     const items: NewImageItem[] = Array.from(e.target.files).map((file) => ({
@@ -209,8 +234,11 @@ export default function EditProductForm({ productId }: Props) {
     });
   };
 
+  // Returns true when the form is valid; fills both error states otherwise
   const validate = () => {
     const newErrors: Record<string, string> = {};
+    const newStockErrors: Record<string, string> = {};
+
     if (!form.productName.trim())
       newErrors.productName = "Product name is required.";
     if (!form.description.trim())
@@ -219,32 +247,45 @@ export default function EditProductForm({ productId }: Props) {
       newErrors.price = "Valid price is required.";
     if (!form.categoryId) newErrors.categoryId = "Category is required.";
 
-    const totalImages =
-      existingImages.length + newImages.length;
-    if (totalImages === 0) {
+    if (existingImages.length + newImages.length === 0) {
       newErrors.images = "At least one image is required.";
     }
+    if (colors.length === 0) newErrors.colors = "Add at least one color.";
 
-    const validSizes = sizes.filter((s) => s.size.trim() && s.quantity > 0);
-    if (validSizes.length === 0) {
-      newErrors.sizes = "Add at least one size with quantity.";
-    }
-    if (colors.length === 0) {
-      newErrors.colors = "Add at least one color.";
-    }
+    colors.forEach((c) => {
+      const key = colorKey(c);
+      const rows = stocks[key] ?? [];
+      const named = rows.filter((r) => r.size.trim());
+      const unnamedWithQty = rows.some((r) => !r.size.trim() && r.quantity > 0);
+      const sizeNames = named.map((r) => r.size.trim().toUpperCase());
 
-    return newErrors;
+      if (named.length === 0) {
+        newStockErrors[key] = `Add at least one size for ${c.name}.`;
+      } else if (unnamedWithQty) {
+        newStockErrors[key] = "A quantity is entered without a size name.";
+      } else if (new Set(sizeNames).size !== sizeNames.length) {
+        newStockErrors[key] = "Each size can only appear once per color.";
+      }
+    });
+
+    setErrors(newErrors);
+    setStockErrors(newStockErrors);
+    return (
+      Object.keys(newErrors).length === 0 &&
+      Object.keys(newStockErrors).length === 0
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const newErrors = validate();
-    setErrors(newErrors);
-    if (Object.keys(newErrors).length > 0) return;
+    if (!validate()) return;
 
-    const validSizes = sizes
-      .filter((s) => s.size.trim() && s.quantity > 0)
-      .map(({ size, quantity }) => ({ size, quantity }));
+    const colorStocks = colors.map((c) => ({
+      color: { name: c.name, hex: c.hex },
+      sizes: (stocks[colorKey(c)] ?? [])
+        .filter((r) => r.size.trim())
+        .map((r) => ({ size: r.size.trim(), quantity: r.quantity || 0 })),
+    }));
 
     const formData = new FormData();
     formData.append("productName", form.productName.trim());
@@ -267,7 +308,8 @@ export default function EditProductForm({ productId }: Props) {
     formData.append("isReturn", String(form.isReturn));
     formData.append("isNewArrival", String(form.isNewArrival));
     formData.append("isBestSeller", String(form.isBestSeller));
-    formData.append("sizes", JSON.stringify(validSizes));
+    // Stock per color: [{ color:{name,hex}, sizes:[{size,quantity}] }]
+    formData.append("colorStocks", JSON.stringify(colorStocks));
     formData.append(
       "deletedImageIds",
       JSON.stringify(removedImageIds)
@@ -411,6 +453,20 @@ export default function EditProductForm({ productId }: Props) {
         error={errors.colors}
       />
 
+      {/* Sizes + quantity, separately for every selected color */}
+      <div>
+        <ColorSizeStock
+          colors={colors}
+          value={stocks}
+          onChange={setStocks}
+          errors={stockErrors}
+        />
+        <p className="mt-2 text-xs text-gray-500">
+          Removing a color or size here hides it on the store when you save. Past
+          orders are not affected.
+        </p>
+      </div>
+
       <div>
         <Label>Description</Label>
         <TextArea
@@ -434,50 +490,6 @@ export default function EditProductForm({ productId }: Props) {
       <div>
         <Label>Note</Label>
         <Input name="note" value={form.note} onChange={handleChange} />
-      </div>
-
-      <div>
-        <div className="mb-3 flex items-center justify-between">
-          <Label>Sizes & Stock</Label>
-          <Button type="button" size="sm" variant="outline" onClick={addSizeRow}>
-            Add Size
-          </Button>
-        </div>
-        {errors.sizes && (
-          <p className="mb-2 text-xs text-error-500">{errors.sizes}</p>
-        )}
-        <div className="space-y-3">
-          {sizes.map((row) => (
-            <div key={row.id} className="flex flex-wrap items-end gap-3">
-              <div className="min-w-[120px] flex-1">
-                <Input
-                  placeholder="Size"
-                  value={row.size}
-                  onChange={(e) => updateSize(row.id, "size", e.target.value)}
-                />
-              </div>
-              <div className="min-w-[120px] flex-1">
-                <Input
-                  type="number"
-                  placeholder="Quantity"
-                  value={row.quantity || ""}
-                  onChange={(e) =>
-                    updateSize(row.id, "quantity", Number(e.target.value) || 0)
-                  }
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => removeSizeRow(row.id)}
-                disabled={sizes.length === 1}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-        </div>
       </div>
 
       <div>

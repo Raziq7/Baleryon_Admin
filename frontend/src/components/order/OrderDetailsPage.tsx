@@ -50,6 +50,36 @@ function formatDateTime(value?: string | null) {
   return date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
+// Next to formatDateTime. For timestamps saved by your server (stored in UTC).
+function formatDbDateTime(value?: string | null) {
+  if (!value) return "—";
+
+  // If the API sends no timezone (no "Z" or "+05:30"), treat it as UTC.
+  const hasTimezone = /(Z|[+-]\d{2}:?\d{2})$/i.test(value);
+  const date = new Date(hasTimezone ? value : `${value.replace(" ", "T")}Z`);
+
+  if (Number.isNaN(date.getTime())) return value;
+
+  return date.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function paymentBadgeColor(value?: string | null): BadgeColor {
+  switch (value) {
+    case "SUCCESS":
+      return "success";
+    case "FAILED":
+      return "error";
+    case "REFUNDED":
+      return "info";
+    default:
+      return "warning";
+  }
+}
+
 export default function OrderDetailsPage() {
   const { orderId } = useParams();
 
@@ -74,6 +104,8 @@ export default function OrderDetailsPage() {
   const [cancelError, setCancelError] = useState<string | null>(null);
 
   const { exchangeRequests, fetchExchangeRequests } = useExchangeStore();
+  const [copiedPaymentId, setCopiedPaymentId] = useState<string | null>(null);
+  const [copiedAddress, setCopiedAddress] = useState(false);
 
   useEffect(() => {
     if (orderId) getOrderDetails(orderId);
@@ -94,7 +126,11 @@ export default function OrderDetailsPage() {
   const activeShipment = selectedOrder?.shipments?.[0] ?? null;
 
   useEffect(() => {
-    if (orderId && activeShipment?.awbNumber && activeShipment.status !== "CANCELLED") {
+    if (
+      orderId &&
+      activeShipment?.awbNumber &&
+      activeShipment.status !== "CANCELLED"
+    ) {
       getShipmentTracking(orderId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -137,6 +173,29 @@ export default function OrderDetailsPage() {
       );
     }
   };
+
+  type OrderAddress = NonNullable<
+    ReturnType<typeof useOrderStore.getState>["selectedOrder"]
+  >["address"];
+
+  function addressText(a: NonNullable<OrderAddress>) {
+    return [
+      a.fullName,
+      a.phone ? `Phone: ${a.phone}` : null,
+      a.addressLine1,
+      a.addressLine2,
+      a.landmark ? `Landmark: ${a.landmark}` : null,
+      [a.city, a.state].filter(Boolean).join(", "),
+      [a.postalCode ? `PIN ${a.postalCode}` : null, a.country]
+        .filter(Boolean)
+        .join(", "),
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  const money = (v?: string | number | null) =>
+    `₹${Number(v ?? 0).toLocaleString("en-IN")}`;
 
   const shipmentCancellable =
     !!activeShipment &&
@@ -223,7 +282,11 @@ export default function OrderDetailsPage() {
             disabled={updatingStatus}
             onClick={handleUpdateStatus}
           >
-            {updatingStatus ? <InlineLoader size={16} label="Updating..." /> : "Update Status"}
+            {updatingStatus ? (
+              <InlineLoader size={16} label="Updating..." />
+            ) : (
+              "Update Status"
+            )}
           </Button>
         </div>
 
@@ -274,6 +337,279 @@ export default function OrderDetailsPage() {
         </div>
       </div>
 
+      {/* ADDRESS + CUSTOMER */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+        {/* DELIVERY ADDRESS */}
+        <div className="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/[0.05] dark:bg-white/[0.03]">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-base font-semibold text-gray-800 dark:text-white">
+              Delivery Address
+            </h3>
+
+            {selectedOrder.address && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(
+                    addressText(selectedOrder.address!),
+                  );
+                  setCopiedAddress(true);
+                  setTimeout(() => setCopiedAddress(false), 1500);
+                }}
+                className="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+              >
+                {copiedAddress ? "Copied" : "Copy address"}
+              </button>
+            )}
+          </div>
+
+          {selectedOrder.address ? (
+            <div className="space-y-3 text-sm">
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">Name</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.address.fullName || "—"}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">Phone</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.address.phone ? (
+                    <a
+                      href={`tel:${selectedOrder.address.phone}`}
+                      className="text-blue-600 hover:underline"
+                    >
+                      {selectedOrder.address.phone}
+                    </a>
+                  ) : (
+                    "—"
+                  )}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">Address Line 1</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.address.addressLine1}
+                </span>
+              </div>
+
+              {selectedOrder.address.addressLine2 && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-gray-500">Address Line 2</span>
+                  <span className="text-right text-gray-800 dark:text-white">
+                    {selectedOrder.address.addressLine2}
+                  </span>
+                </div>
+              )}
+
+              {selectedOrder.address.landmark && (
+                <div className="flex justify-between gap-4">
+                  <span className="text-gray-500">Landmark</span>
+                  <span className="text-right text-gray-800 dark:text-white">
+                    {selectedOrder.address.landmark}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">City</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.address.city || "—"}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">State</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.address.state || "—"}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">PIN Code</span>
+                <span className="text-right font-medium text-gray-800 dark:text-white">
+                  {selectedOrder.address.postalCode || "—"}
+                </span>
+              </div>
+
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">Country</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.address.country || "—"}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-gray-500">
+              No delivery address saved for this order.
+            </p>
+          )}
+        </div>
+
+        {/* CUSTOMER + ORDER SUMMARY */}
+        <div className="space-y-6">
+          <div className="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/[0.05] dark:bg-white/[0.03]">
+            <h3 className="mb-4 text-base font-semibold text-gray-800 dark:text-white">
+              Customer
+            </h3>
+
+            <div className="space-y-3 text-sm">
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">Name</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.user.fullName}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">Email</span>
+                <span className="break-all text-right text-gray-800 dark:text-white">
+                  {selectedOrder.user.email}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500">Phone</span>
+                <span className="text-right text-gray-800 dark:text-white">
+                  {selectedOrder.user.phone || "—"}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/[0.05] dark:bg-white/[0.03]">
+            <h3 className="mb-4 text-base font-semibold text-gray-800 dark:text-white">
+              Order Summary
+            </h3>
+
+            <div className="space-y-3 text-sm">
+              <div className="flex justify-between">
+                <span className="text-gray-500">Subtotal</span>
+                <span className="text-gray-800 dark:text-white">
+                  {money(selectedOrder.subtotal)}
+                </span>
+              </div>
+
+              {Number(selectedOrder.discountAmount ?? 0) > 0 && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Discount</span>
+                  <span className="text-green-600">
+                    -{money(selectedOrder.discountAmount)}
+                  </span>
+                </div>
+              )}
+
+              <div className="flex justify-between">
+                <span className="text-gray-500">Shipping</span>
+                <span className="text-gray-800 dark:text-white">
+                  {Number(selectedOrder.shippingAmount ?? 0) > 0
+                    ? money(selectedOrder.shippingAmount)
+                    : "Free"}
+                </span>
+              </div>
+
+              <div className="flex justify-between border-t border-gray-100 pt-3 font-semibold dark:border-gray-800">
+                <span className="text-gray-800 dark:text-white">Total</span>
+                <span className="text-gray-800 dark:text-white">
+                  {money(selectedOrder.totalAmount)}
+                </span>
+              </div>
+
+              {selectedOrder.deliveredAt && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Delivered At</span>
+                  <span className="text-gray-800 dark:text-white">
+                    {formatDbDateTime(selectedOrder.deliveredAt)}
+                  </span>
+                </div>
+              )}
+
+              {selectedOrder.notes && (
+                <div className="rounded-lg bg-gray-50 p-3 text-gray-700 dark:bg-white/5 dark:text-gray-300">
+                  <p className="mb-1 text-xs text-gray-500">Order Notes</p>
+                  {selectedOrder.notes}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+      {/* PAYMENT DETAILS CARD */}
+      <div className="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/[0.05] dark:bg-white/[0.03]">
+        <h3 className="mb-4 text-base font-semibold text-gray-800 dark:text-white">
+          Payment Details
+        </h3>
+
+        {selectedOrder.payments && selectedOrder.payments.length > 0 ? (
+          <div className="space-y-3">
+            {selectedOrder.payments.map((payment) => (
+              <div
+                key={payment.id}
+                className="rounded-lg border border-gray-100 p-4 text-sm dark:border-gray-800"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-gray-500">
+                    {payment.paymentGateway || "Payment"}
+                  </span>
+                  <Badge
+                    size="sm"
+                    color={paymentBadgeColor(payment.paymentStatus)}
+                  >
+                    {payment.paymentStatus}
+                  </Badge>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-gray-500">Transaction ID</span>
+                    <span className="flex items-center gap-2">
+                      <span className="break-all font-mono text-gray-800 dark:text-white">
+                        {payment.transactionId || "Not available"}
+                      </span>
+                      {payment.transactionId && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(
+                              payment.transactionId as string,
+                            );
+                            setCopiedPaymentId(payment.id);
+                            setTimeout(() => setCopiedPaymentId(null), 1500);
+                          }}
+                          className="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5"
+                        >
+                          {copiedPaymentId === payment.id ? "Copied" : "Copy"}
+                        </button>
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-500">Amount</span>
+                    <span className="text-gray-800 dark:text-white">
+                      ₹{Number(payment.amount ?? 0).toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-gray-500">Paid At</span>
+                    <span className="text-gray-800 dark:text-white">
+                      {formatDbDateTime(payment.paidAt)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">
+            {isCod
+              ? "Cash on Delivery: no online payment record for this order."
+              : "No payment record found for this order."}
+          </p>
+        )}
+      </div>
+
       {/* SHIPMENT CARD */}
       <div className="rounded-xl border border-gray-200 bg-white p-6 dark:border-white/[0.05] dark:bg-white/[0.03]">
         <div className="mb-4 flex items-center justify-between">
@@ -314,7 +650,11 @@ export default function OrderDetailsPage() {
                 disabled={trackingLoading}
                 onClick={() => orderId && getShipmentTracking(orderId)}
               >
-                {trackingLoading ? <InlineLoader size={16} label="Refreshing..." /> : "Refresh Live Tracking"}
+                {trackingLoading ? (
+                  <InlineLoader size={16} label="Refreshing..." />
+                ) : (
+                  "Refresh Live Tracking"
+                )}
               </Button>
 
               {activeShipment.trackingUrl && (
@@ -335,7 +675,11 @@ export default function OrderDetailsPage() {
                   onClick={handleCancelShipment}
                   className="ml-auto inline-flex items-center justify-center gap-2 rounded-lg border border-error-300 bg-white px-4 py-2 text-sm font-medium text-error-600 transition hover:bg-error-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-error-500/30 dark:bg-transparent dark:hover:bg-error-500/10"
                 >
-                  {cancellingShipment ? <InlineLoader size={16} label="Cancelling..." /> : "Cancel Shipment"}
+                  {cancellingShipment ? (
+                    <InlineLoader size={16} label="Cancelling..." />
+                  ) : (
+                    "Cancel Shipment"
+                  )}
                 </button>
               )}
             </div>
@@ -421,7 +765,10 @@ export default function OrderDetailsPage() {
                   {shipmentTracking.scans.length > 0 && (
                     <ol className="space-y-4 border-l border-gray-200 pl-4 dark:border-gray-700">
                       {shipmentTracking.scans.map((scan, index) => (
-                        <li key={`${scan.dateTime}-${index}`} className="relative">
+                        <li
+                          key={`${scan.dateTime}-${index}`}
+                          className="relative"
+                        >
                           <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-brand-500" />
                           <p className="text-sm font-medium text-gray-800 dark:text-white">
                             {scan.status || "Update"}
@@ -499,9 +846,11 @@ export default function OrderDetailsPage() {
                 }
               }}
             >
-              {loadingShipment
-                ? <InlineLoader size={16} label="Creating Shipment..." />
-                : "Create Shipment (Generate AWB)"}
+              {loadingShipment ? (
+                <InlineLoader size={16} label="Creating Shipment..." />
+              ) : (
+                "Create Shipment (Generate AWB)"
+              )}
             </Button>
           </>
         )}
@@ -542,7 +891,9 @@ export default function OrderDetailsPage() {
                       .join(" / ") || "—"}
                   </p>
                   {r.status === "REJECTED" && r.adminNote && (
-                    <p className="text-xs text-error-600">Reason: {r.adminNote}</p>
+                    <p className="text-xs text-error-600">
+                      Reason: {r.adminNote}
+                    </p>
                   )}
                 </div>
                 <Badge size="sm" color={statusBadgeColor(r.status)}>

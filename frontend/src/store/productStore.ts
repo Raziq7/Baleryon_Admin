@@ -29,6 +29,11 @@ export type ProductImageRecord = {
   isPrimary?: boolean;
 };
 
+export type ColorStock = {
+  color: { name: string; hex?: string | null };
+  sizes: { variantId?: string; size: string; quantity: number }[];
+};
+
 export type Product = {
   _id: string;
   productName: string;
@@ -42,6 +47,8 @@ export type Product = {
   sizes: ProductSize[];
   color?: string;
   colors?: ProductColor[];
+  colorStocks?: ColorStock[]; // stock per color + size
+  totalStock?: number;        // sum of all colors and sizes
   productDetails?: string;
   isReturn?: boolean;
   isNewArrival?: boolean;
@@ -77,6 +84,7 @@ export type ProductMini = {
   }[];
 };
 
+
 export type OrderItem = {
   id: string;
   quantity: number;
@@ -111,7 +119,7 @@ type ProductState = {
 
 function handleError(
   err: unknown,
-  set: (partial: Partial<ProductState>) => void
+  set: (partial: Partial<ProductState>) => void,
 ) {
   if (axios.isAxiosError(err)) {
     const message = err.response?.data?.message || "Request failed";
@@ -135,9 +143,12 @@ export const useProductStore = create<ProductState>((set) => ({
   fetchProducts: async (page = 1, limit = 10) => {
     set({ loading: true, error: null });
     try {
-      const res = await api.get<ProductsResponse>("/admin/product/getProducts", {
-        params: { page, limit },
-      });
+      const res = await api.get<ProductsResponse>(
+        "/admin/product/getProducts",
+        {
+          params: { page, limit },
+        },
+      );
 
       set({
         products: res.data.products || [],
@@ -156,7 +167,7 @@ export const useProductStore = create<ProductState>((set) => ({
     try {
       const res = await api.get<{ product: Product }>(
         "/admin/product/productDetails",
-        { params: { id } }
+        { params: { id } },
       );
       set({ selectedProduct: res.data.product, loading: false });
     } catch (err) {
